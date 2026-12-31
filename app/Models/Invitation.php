@@ -71,7 +71,11 @@ class Invitation extends Model
 
     public static function findValidByRawToken(string $rawToken): ?self
     {
-        return static::where('token_hash', hash('sha256', $rawToken))
+        // The invitee isn't signed in to this company yet, so look the token up
+        // across companies. The token itself is the secret.
+        return static::withoutGlobalScope('company')
+            ->with('company')
+            ->where('token_hash', hash('sha256', $rawToken))
             ->where('status', 'pending')
             ->where('expires_at', '>', now())
             ->first();

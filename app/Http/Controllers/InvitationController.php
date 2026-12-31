@@ -93,6 +93,22 @@ class InvitationController extends Controller
             ]);
         }
 
+        // A user belongs to one company. Don't move an account that already
+        // works for another company without anyone noticing.
+        if ($this->belongsToAnotherCompany($existingUser, $invitation)) {
+            return view('invitations.accept', [
+                'invalid' => false,
+                'otherCompany' => true,
+                'invitation' => $invitation,
+                'token' => $token,
+            ]);
+        }
+
+        // Existing account that isn't signed in: send them back here after login.
+        if ($existingUser && ! Auth::check()) {
+            session()->put('url.intended', route('invitations.accept', $token));
+        }
+
         return view('invitations.accept', [
             'invalid' => false,
             'wrongAccount' => false,
@@ -102,6 +118,16 @@ class InvitationController extends Controller
             'token' => $token,
             'invitableRoles' => \App\Models\CompanyRole::withoutGlobalScope('company')->where('company_id', $invitation->company_id)->pluck('name', 'key'),
         ]);
+    }
+
+    /**
+     * True when the invited email already has an account linked to a different company.
+     */
+    private function belongsToAnotherCompany(?User $user, Invitation $invitation): bool
+    {
+        return $user
+            && $user->company_id
+            && (int) $user->company_id !== (int) $invitation->company_id;
     }
 
     /**
@@ -122,6 +148,18 @@ class InvitationController extends Controller
 
         if ($existingUser && Auth::check() && Auth::id() !== $existingUser->id) {
             abort(403, 'This invitation was sent to a different email address.');
+        }
+
+        // An existing account must sign in before the access is added to it.
+        if ($existingUser && ! Auth::check()) {
+            session()->put('url.intended', route('invitations.accept', $token));
+
+            return redirect()->route('login', ['email' => $invitation->email])
+                ->withErrors(['email' => 'Please sign in to accept your invitation.']);
+        }
+
+        if ($this->belongsToAnotherCompany($existingUser, $invitation)) {
+            return redirect()->route('invitations.accept', $token);
         }
 
         $user = DB::transaction(function () use ($request, $invitation, $existingUser) {

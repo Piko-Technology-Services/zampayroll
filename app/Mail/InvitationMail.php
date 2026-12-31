@@ -24,12 +24,13 @@ class InvitationMail extends Mailable
 
     public function build()
     {
-        return $this->subject("You've been invited to join {$this->company->name}")
+        return $this->subject("You're invited to join {$this->company->name} on ZamPayroll")
             ->view('emails.invitation')
             ->with([
-                'acceptUrl'  => $this->acceptUrl,
-                'company'    => $this->company,
-                'invitation' => $this->invitation,
+                'acceptUrl'   => $this->acceptUrl,
+                'company'     => $this->company,
+                'companyName' => $this->company->name,
+                'invitation'  => $this->invitation,
             ]);
     }
 }

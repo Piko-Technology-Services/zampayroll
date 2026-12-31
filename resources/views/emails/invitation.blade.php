@@ -1,53 +1,41 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>You're invited to {{ $company->name }}</title>
-</head>
-<body style="font-family: Arial, sans-serif; background:#f4f5f7; padding:30px; margin:0;">
+@extends('emails.layouts.brand')
 
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:520px; margin:0 auto; background:#ffffff; border-radius:8px; overflow:hidden; border:1px solid #e5e7eb;">
-        <tr>
-            <td style="background:#0d6efd; padding:24px; text-align:center;">
-                <h2 style="color:#ffffff; margin:0;">{{ $company->name }}</h2>
-            </td>
-        </tr>
-        <tr>
-            <td style="padding:28px;">
-                <p style="font-size:16px; color:#212529;">Hello,</p>
+@php
+    $roleName = \App\Models\CompanyRole::withoutGlobalScope('company')
+        ->where('company_id', $invitation->company_id)
+        ->where('key', $invitation->role)
+        ->value('name') ?? ucfirst(str_replace('_', ' ', $invitation->role));
+    $inviterName = $invitation->inviter->name ?? 'Your company administrator';
+@endphp
 
-                <p style="font-size:15px; color:#495057; line-height:1.6;">
-                    {{ $invitation->inviter->name ?? 'A company administrator' }} has invited you to join
-                    <strong>{{ $company->name }}</strong> on the payroll platform as a
-                    <strong>{{ \App\Models\CompanyRole::withoutGlobalScope('company')->where('company_id', $invitation->company_id)->where('key', $invitation->role)->value('name') ?? ucfirst($invitation->role) }}</strong>.
-                </p>
+@section('title', "You're invited to {$company->name}")
+@section('preheader', "{$inviterName} has invited you to join {$company->name} on ZamPayroll.")
+@section('eyebrow', 'Team invitation')
+@section('heading', "Join {$company->name} on ZamPayroll")
 
-                <p style="text-align:center; margin:28px 0;">
-                    <a href="{{ $acceptUrl }}"
-                       style="background:#0d6efd; color:#ffffff; text-decoration:none; padding:12px 28px; border-radius:6px; font-weight:600; display:inline-block;">
-                        Accept Invitation
-                    </a>
-                </p>
+@section('body')
+    <p style="margin:0 0 14px;">Hello,</p>
+    <p style="margin:0 0 14px;">
+        <strong>{{ $inviterName }}</strong> has invited you to join <strong>{{ $company->name }}</strong>
+        on ZamPayroll as <strong>{{ $roleName }}</strong>.
+    </p>
+    <p style="margin:0 0 4px;">Accept the invitation to set up your access. It only takes a minute.</p>
 
-                <p style="font-size:14px; color:#495057;">
-                    Your company access code is:
-                    <strong style="font-family: monospace; font-size:16px;">{{ $company->access_code ?? 'N/A' }}</strong>
-                </p>
+    @include('emails.partials.button', ['url' => $acceptUrl, 'label' => 'Accept invitation'])
 
-                <p style="font-size:13px; color:#6c757d;">
-                    This invitation link will expire on {{ $invitation->expires_at->format('d M Y, H:i') }}.
-                    If you weren't expecting this invitation, you can safely ignore this email.
-                </p>
+    @if($company->access_code)
+        <p style="margin:0 0 14px;padding:12px 16px;background:#F1F4F2;border-radius:10px;">
+            Company access code:
+            <strong style="font-family:Consolas,Menlo,monospace;font-size:16px;letter-spacing:.06em;color:#00742D;">{{ $company->access_code }}</strong>
+        </p>
+    @endif
 
-                <hr style="border:none; border-top:1px solid #e9ecef; margin:24px 0;">
+    <p style="margin:0 0 14px;font-size:13px;color:#6B6F78;">
+        This invitation expires on {{ $invitation->expires_at->format('j F Y, H:i') }}.
+        If you weren't expecting it, you can safely ignore this email.
+    </p>
+@endsection
 
-                <p style="font-size:12px; color:#adb5bd;">
-                    If the button above doesn't work, copy and paste this link into your browser:<br>
-                    <span style="word-break:break-all;">{{ $acceptUrl }}</span>
-                </p>
-            </td>
-        </tr>
-    </table>
-
-</body>
-</html>
+@section('footer_note')
+    <div style="word-break:break-all;">Button not working? Copy this link into your browser:<br>{{ $acceptUrl }}</div>
+@endsection
