@@ -33,6 +33,12 @@ class Payroll extends Model
         'total_deductions',
         'net_pay',
 
+        // Employer costs worked out by the engine (not deducted from the employee)
+        'employer_napsa',
+        'employer_nhima',
+        'sdl',
+        'statutory_rate_set_id',
+
         'status',
     ];
 

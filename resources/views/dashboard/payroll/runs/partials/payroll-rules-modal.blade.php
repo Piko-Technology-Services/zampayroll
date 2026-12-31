@@ -29,6 +29,16 @@
 
             <div class="modal-body p-0">
 
+                {{-- Statutory rates: set by ZamPayroll, read-only here --}}
+                <div class="statutory-panel" id="statutoryPanel" hidden>
+                    <div class="statutory-panel-head">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                        <b>Statutory rates</b> <span id="statutoryLabel"></span>
+                        <small>Set and kept up to date by ZamPayroll for every company.</small>
+                    </div>
+                    <ul id="statutoryList"></ul>
+                </div>
+
                 {{-- ════════════════════════════════════════════════════
                      TOOLBAR — search, filter, add button
                 ════════════════════════════════════════════════════ --}}
@@ -99,7 +109,7 @@
                     <div class="add-rule-flags">
                         <label><input type="checkbox" id="newRecurring" checked> Recurring</label>
                         <label><input type="checkbox" id="newPayslip" checked> Show on payslip</label>
-                        <label><input type="checkbox" id="newStatutory"> Statutory</label>
+                        <input type="checkbox" id="newStatutory" hidden>
                         <label><input type="checkbox" id="newPensionable"> Pensionable</label>
                         <label><input type="checkbox" id="newRequiresAssignment"> Needs assignment</label>
                     </div>
@@ -362,6 +372,14 @@
 }
 .rules-table tbody tr:hover { background: var(--rm-bg-subtle); }
 .rules-table tbody tr.rule-inactive { opacity: 0.5; }
+.rules-table tbody tr.rule-locked { background: #f6f8f6; }
+.rules-table tbody tr.rule-locked select,
+.rules-table tbody tr.rule-locked input { pointer-events: none; opacity: .75; }
+.rule-lock-note { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-size: .7rem; font-weight: 600; color: #0f5c38; }
+.statutory-panel { margin: 14px 18px 0; padding: 12px 14px; border: 1px solid #dce5de; border-radius: 12px; background: #f3f6f2; font-size: .8rem; }
+.statutory-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: #0a3b22; }
+.statutory-panel-head small { flex-basis: 100%; color: #45524a; }
+.statutory-panel ul { margin: 8px 0 0; padding-left: 18px; color: #15201a; }
 .rules-table tbody tr.rule-saving { background: #fffbe9; }
 .rules-table tbody tr.rule-deleting { opacity: 0.3; pointer-events: none; }
 
@@ -549,11 +567,21 @@
             .then(r => r.json())
             .then(data => {
                 allRules = data.rules || [];
+                renderStatutory(data.statutory);
                 render();
             })
             .catch(() => {
                 tbody.innerHTML = '<tr class="rules-loading-row"><td colspan="8">Could not load rules.</td></tr>';
             });
+    }
+
+    function renderStatutory(st) {
+        const panel = document.getElementById('statutoryPanel');
+        if (!panel || !st || !st.summary) return;
+        document.getElementById('statutoryLabel').textContent = st.label ? '· ' + st.label : '';
+        document.getElementById('statutoryList').innerHTML =
+            Object.values(st.summary).map(line => `<li>${esc(line)}</li>`).join('');
+        panel.hidden = false;
     }
 
     /* ──────────────────────────────────────────────────────────────
@@ -645,6 +673,24 @@
                 </div>
             </td>
         `;
+
+        // Statutory rules are ZamPayroll's: shown, not editable.
+        if (rule.locked || (rule.locked_fields || []).length) {
+            const lockedAll = !!rule.locked;
+            if (lockedAll) {
+                tr.classList.add('rule-locked');
+                tr.querySelectorAll('.editable').forEach(el => el.classList.remove('editable'));
+                tr.querySelectorAll('select, input').forEach(el => { el.disabled = true; });
+                tr.querySelectorAll('[data-delete]').forEach(el => el.remove());
+            } else {
+                (rule.locked_fields || []).forEach(f => tr.querySelectorAll(`[data-field="${f}"]`).forEach(el => { el.disabled = true; }));
+                tr.querySelectorAll('[data-delete]').forEach(el => el.remove());
+            }
+            const nameCell = tr.querySelector('.rule-name-cell');
+            if (nameCell && rule.locked_note) {
+                nameCell.insertAdjacentHTML('afterend', `<div class="rule-lock-note" title="${esc(rule.locked_note)}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>${esc(rule.locked_note)}</div>`);
+            }
+        }
         return tr;
     }
 

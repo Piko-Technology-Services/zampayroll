@@ -99,6 +99,8 @@ class HrActions
 
         $engine = app(PayrollEngine::class);
         $loanService = app(LoanRepaymentService::class);
+        $exits = app(\App\Services\Exits\ExitService::class);
+        $payOnDemand = app(\App\Services\PayOnDemand\PayOnDemandService::class);
         $active = $run->employeesQuery()->get();
 
         // People who are no longer active (or no longer covered by this run) drop out of an unapproved run.
@@ -121,9 +123,12 @@ class HrActions
                 ]
             );
 
-            // Loan deductions and overtime must exist before the engine builds the payslip.
+            // Final pay (exits) first — it may switch loans to "recover the whole balance" —
+            // then loan deductions, overtime and pay-on-demand recovery, then the payslip.
+            $exits->syncIntoPayroll($run, $employee->id);
             $loanService->syncForEmployee($run, $employee->id);
             $this->syncOvertime($run, $employee->id);
+            $payOnDemand->syncIntoPayroll($run, $employee->id);
             $engine->build($payroll);
         }
 

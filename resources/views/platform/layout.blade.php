@@ -17,7 +17,9 @@
         ['platform.companies', 'bi-buildings', 'Companies', $requests ?: null, 'platform.companies*'],
         ['platform.invoices', 'bi-receipt', 'Billing', null, 'platform.invoices*'],
         ['platform.partners', 'bi-person-badge', 'Partners', $partnerApps ?: null, 'platform.partners*'],
+        ['platform.hub.materials', 'bi-collection-play', 'Partner hub', \App\Models\Hub\HubComment::pendingCount() ?: null, 'platform.hub*'],
         ['platform.tickets', 'bi-life-preserver', 'Tickets', $openTickets ?: null, 'platform.tickets*'],
+        ['platform.statutory.index', 'bi-percent', 'Statutory rates', null, 'platform.statutory*'],
         ['platform.audit', 'bi-journal-text', 'Audit log', null, 'platform.audit'],
         ['platform.settings', 'bi-sliders', 'Settings', null, 'platform.settings*'],
     ];

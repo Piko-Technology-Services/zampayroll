@@ -25,6 +25,7 @@
             <p>Pick the month and who's being paid. We'll work out everyone's pay, PAYE, NAPSA and NHIMA, and pull in loan repayments and approved overtime.</p>
         </div>
         <div class="pr-head-actions">
+            @include('dashboard.payroll._mode-switch')
             <button type="button" class="pp-btn pp-btn-ghost pp-btn-sm" data-walkthrough><i class="bi bi-play-circle"></i> How payroll works</button>
         </div>
     </div>

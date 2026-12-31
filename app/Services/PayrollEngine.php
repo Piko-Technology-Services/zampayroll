@@ -8,14 +8,25 @@ use App\Models\PayrollItem;
 use App\Models\PayrollRule;
 use App\Models\PayrollAssignment;
 use App\Models\PayrollRunAdjustment;
+use App\Services\Statutory\StatutoryCalculator;
+use App\Services\Statutory\StatutoryRates;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
  * PayrollEngine — fully rule-driven
  *
- * All payroll logic (allowance rates, statutory rates, caps, gross multiplier)
- * is sourced from the payroll_rules table at runtime.
+ * Company payroll rules (allowances, other earnings and deductions, gross
+ * multiplier) come from the payroll_rules table at runtime.
+ *
+ * Statutory rates (PAYE bands, NAPSA rate and ceiling, NHIMA rate and basis,
+ * SDL, and the tax treatment of gratuity and severance) come from the rate set
+ * ZamPayroll keeps for the pay period — see App\Services\Statutory\StatutoryRates.
+ * Clients can see them but not change them.
+ *
+ * Deductions for days not worked (rule category "absence", e.g. D014) reduce
+ * pay before PAYE, NAPSA and NHIMA are worked out, as unearned pay is not
+ * taxable.
  *
  * Penny-adjustment strategy
  * ─────────────────────────
@@ -26,7 +37,8 @@ use Illuminate\Support\Facades\Log;
  *
  * Fix: basic and all allowances are frozen after rounding. Any sub-K-0.05
  * residual between computedNet and targetNet is absorbed by a standalone
- * penny_adjustment item that carries no tax or allowance side-effects.
+ * "Rounding" item (SYS_PENNY) that carries no tax or allowance side-effects.
+ * It is written on the payslip so the lines always add up to the net pay.
  */
 class PayrollEngine
 {
@@ -36,6 +48,14 @@ class PayrollEngine
     private float $basicPay  = 0;
     private float $grossMult = 0;
     private float $napsaCap  = 0;
+
+    private ?StatutoryCalculator $rates = null;
+
+    /** Running totals of the lines written for the payslip being built. */
+    private array $written = ['earning' => 0.0, 'deduction' => 0.0];
+
+    /** Payroll rules behind this run's adjustments, by id (adjustment rules need an assignment, so loadRules skips them). */
+    private Collection $adjustmentRules;
 
     private Collection $allRules;
     private Collection $earningRules;
@@ -63,13 +83,18 @@ class PayrollEngine
             return $payroll;
         }
 
-        // 1. Load rules
+        // 1. Load rules and the statutory rates for this pay period
         $this->loadRules();
+        $this->applyEmployeePayStructure($employee);
         $this->loadWorkingDaysPerMonth($employee);
+        $period      = $payroll->pay_period ?: $payroll->run?->period;
+        $this->rates = StatutoryRates::forPeriod($period);
+        $rateSetId   = StatutoryRates::setFor($period)?->id;
 
         // 2. Load per-employee data
         $assignments    = $this->loadAssignments($employee->id);
         $runAdjustments = $this->loadAdjustments($payroll->payroll_run_id, $employee->id);
+        $this->adjustmentRules = $this->loadAdjustmentRules($runAdjustments);
 
         // 3. Gross multiplier + NAPSA cap
         $this->grossMult = $this->computeGrossMultiplier();
@@ -86,14 +111,23 @@ class PayrollEngine
         $assignmentEarnings = $this->sumAssignmentEarnings($assignments);
         [$adjTaxable, $adjNapsaOnly, $adjNonTaxable]       = $this->partitionAdjustmentEarnings($runAdjustments);
 
-        // 6. Build tax bases
-        $payeBase  = $this->grossPay + $rulesTaxable  + $assignmentEarnings + $adjTaxable;
-        $napsaBase = $payeBase       + $rulesNapsaOnly + $adjNapsaOnly;
+        // 6. Build tax bases. Days not worked come off before tax.
+        $pretax    = $this->sumPreTaxDeductions($runAdjustments);
+        $payeBase  = max(0.0, $this->grossPay + $rulesTaxable + $assignmentEarnings + $adjTaxable - $pretax);
+        $napsaBase = $payeBase + $rulesNapsaOnly + $adjNapsaOnly;
+        $nhimaBasic = $this->grossPay > 0
+            ? max(0.0, $this->basicPay - $pretax * ($this->basicPay / $this->grossPay))
+            : $this->basicPay;
 
-        // 7. Statutory deductions
+        // 7. Statutory deductions (rates from ZamPayroll's rate set for the period)
         $paye  = $this->calculatePaye($payeBase);
-        $napsa = $this->calculateStatutoryDeduction('pension', $napsaBase, $this->napsaCap);
-        $nhima = $this->calculateStatutoryDeduction('health',  $this->basicPay);
+        $napsa = $this->rates->napsaEmployee($napsaBase);
+        $nhima = $this->rates->nhimaEmployee($nhimaBasic, $payeBase);
+
+        // Employer costs (not deducted from the employee)
+        $employerNapsa = round($this->rates->napsaEmployer($napsaBase), 2);
+        $employerNhima = round($this->rates->nhimaEmployer($nhimaBasic, $payeBase), 2);
+        $sdl           = round($this->rates->sdl($payeBase), 2);
 
         // 8. Non-statutory deductions
         $extraDeductions = $this->sumNonStatutoryDeductions($assignments, $runAdjustments);
@@ -114,49 +148,41 @@ class PayrollEngine
         $allowanceTotals = $this->resolveAllowanceTotals($r['basic']);
         $grossBuiltIn    = $r['basic'] + array_sum($allowanceTotals);
 
-        $totalEarnings   = $grossBuiltIn + $r['ruleE'] + $r['adjE'] + $r['assignE'];
-        $totalDeductions = $r['paye'] + $r['napsa'] + $r['nhima'] + $r['extraD'];
-        $computedNet     = round($totalEarnings - $totalDeductions, 2);
-
-        // 10. Penny correction — applied as a standalone adjustment,
-        //     NOT by mutating basic (which would cascade into allowances).
-        $variance        = round($this->targetNet - $computedNet, 2);
-        $pennyAdjustment = 0.0;
-
-        if ($variance !== 0.0 && abs($variance) <= 0.05) {
-            $pennyAdjustment = $variance;   // e.g. +0.01 or -0.01
-            $totalEarnings   = round($totalEarnings + $pennyAdjustment, 2);
-            $computedNet     = round($totalEarnings - $totalDeductions, 2);
-        }
-
-        $finalNet = $computedNet;
-
-        Log::debug('PayrollEngine: penny-correction', [
-            'employee_id'     => $employee->id,
-            'target_net'      => $this->targetNet,
-            'computed_net_pre'=> round($grossBuiltIn + $r['ruleE'] + $r['adjE'] + $r['assignE'] - $totalDeductions, 2),
-            'penny_adjustment'=> $pennyAdjustment,
-            'final_net'       => $finalNet,
-            'variance'        => abs($finalNet - $this->targetNet),
-        ]);
-
-        // 11. Wipe stale items
+        // 10. Write the payslip lines (each rounded to the ngwee)
         $payroll->items()->delete();
+        $this->written = ['earning' => 0.0, 'deduction' => 0.0];
 
-        // 12. Write earnings
         $this->writeBuiltInEarnings($payroll, $r['basic'], $allowanceTotals);
         $this->writeRuleEarnings($payroll);
         $this->writeAssignmentEarnings($payroll, $assignments);
         $this->writeAdjustmentEarnings($payroll, $runAdjustments);
-
-        // Write penny adjustment as a hidden rounding item (show_on_payslip = false)
-        // if ($pennyAdjustment !== 0.0) {
-            // $this->addItem($payroll, 'SYS_PENNY', 'Rounding Adjustment', 'earning', $pennyAdjustment);
-        // }
-
-        // 13. Write deductions
         $this->writeStatutoryDeductions($payroll, $r['paye'], $r['napsa'], $r['nhima']);
         $this->writeNonStatutoryDeductions($payroll, $assignments, $runAdjustments);
+
+        // 11. Totals come from the lines themselves, so the payslip always adds up.
+        //     A difference of up to K 0.05 from the agreed take-home is shown as a
+        //     "Rounding" line (no tax effect) instead of changing basic pay.
+        $computedNet     = round($this->written['earning'] - $this->written['deduction'], 2);
+        $variance        = round($this->targetNet - $computedNet, 2);
+        $pennyAdjustment = 0.0;
+
+        if ($variance !== 0.0 && abs($variance) <= 0.05) {
+            $pennyAdjustment = $variance;
+            $this->addItem($payroll, 'SYS_PENNY', 'Rounding', 'earning', $pennyAdjustment);
+        }
+
+        $totalEarnings   = round($this->written['earning'], 2);
+        $totalDeductions = round($this->written['deduction'], 2);
+        $finalNet        = round($totalEarnings - $totalDeductions, 2);
+
+        Log::debug('PayrollEngine: penny-correction', [
+            'employee_id'      => $employee->id,
+            'target_net'       => $this->targetNet,
+            'computed_net_pre' => $computedNet,
+            'penny_adjustment' => $pennyAdjustment,
+            'final_net'        => $finalNet,
+            'variance'         => abs($finalNet - $this->targetNet),
+        ]);
 
         // 14. Persist totals
         Log::info('PayrollEngine: build complete', [
@@ -173,9 +199,13 @@ class PayrollEngine
         ]);
 
         $payroll->update([
-            'total_income'     => $totalEarnings,
-            'total_deductions' => $totalDeductions,
-            'net_pay'          => $finalNet,
+            'total_income'          => $totalEarnings,
+            'total_deductions'      => $totalDeductions,
+            'net_pay'               => $finalNet,
+            'employer_napsa'        => $employerNapsa,
+            'employer_nhima'        => $employerNhima,
+            'sdl'                   => $sdl,
+            'statutory_rate_set_id' => $rateSetId,
         ]);
 
         return $payroll;
@@ -218,7 +248,9 @@ class PayrollEngine
         }
 
         $this->loadRules();
+        $this->applyEmployeePayStructure($employee);
         $this->loadWorkingDaysPerMonth($employee);
+        $this->rates = StatutoryRates::forPeriod(now());
 
         $assignments = $this->loadAssignments($employee->id);
 
@@ -305,9 +337,63 @@ class PayrollEngine
         $this->systemRules    = $this->allRules->where('type', 'system');
     }
 
+    /**
+     * An employee who kept an earlier pay structure (the company changed it for
+     * new hires only) has their own allowance percentages. Applied in memory for
+     * this payslip only; company rules are not changed.
+     */
+    private function applyEmployeePayStructure(Employee $employee): void
+    {
+        $own = $employee->pay_structure;
+        if (! is_array($own) || $own === []) {
+            return;
+        }
+
+        $this->earningRules = $this->earningRules->map(function ($rule) use ($own) {
+            if (array_key_exists($rule->code, $own) && $rule->formula_type === 'percentage' && $rule->applies_to === 'BASICPAY') {
+                $rule = clone $rule;
+                $rule->value = (float) $own[$rule->code];
+            }
+
+            return $rule;
+        });
+    }
+
     private function loadAssignments(int $employeeId): Collection
     {
         return PayrollAssignment::where('employee_id', $employeeId)->where('active', 1)->get();
+    }
+
+    private function loadAdjustmentRules(Collection $adjustments): Collection
+    {
+        $ids = $adjustments->pluck('payroll_rule_id')->filter()->unique()->values();
+
+        return $ids->isEmpty() ? collect() : PayrollRule::whereIn('id', $ids)->get()->keyBy('id');
+    }
+
+    private function adjustmentRule($adj): ?PayrollRule
+    {
+        return $adj->payroll_rule_id ? ($this->adjustmentRules ?? collect())->get($adj->payroll_rule_id) : null;
+    }
+
+    /** Deductions for pay not earned (days not worked): taken off before PAYE, NAPSA and NHIMA. */
+    private function isPreTaxDeduction($adj): bool
+    {
+        $rule = $this->adjustmentRule($adj);
+
+        return $rule && ($rule->category === 'absence' || strtoupper((string) $rule->code) === 'D014');
+    }
+
+    private function sumPreTaxDeductions(Collection $adjustments): float
+    {
+        $total = 0.0;
+        foreach ($adjustments->where('type', 'deduction') as $adj) {
+            if ($this->isPreTaxDeduction($adj)) {
+                $total += (float) ($adj->value ?? 0);
+            }
+        }
+
+        return $total;
     }
 
     private function loadAdjustments(int $runId, int $employeeId): Collection
@@ -334,10 +420,15 @@ class PayrollEngine
         return 1 + ($pctSum / 100);
     }
 
+    /** NAPSA employee cap from ZamPayroll's rate set (company SYS01 values are no longer used). */
     private function loadNapsaCap(): float
     {
-        $cap = $this->systemRules->where('code', 'SYS01')->first();
-        return $cap ? (float) $cap->value : PHP_FLOAT_MAX;
+        return $this->rates()->napsaCap();
+    }
+
+    private function rates(): StatutoryCalculator
+    {
+        return $this->rates ??= StatutoryRates::forPeriod(now());
     }
 
     /**
@@ -400,34 +491,11 @@ class PayrollEngine
     private function netOfGross(float $gross): float
     {
         $basic = $this->grossMult > 0 ? $gross / $this->grossMult : $gross;
-        $napsa = $this->calculateStatutoryDeduction('pension', $gross, $this->napsaCap);
-        $nhima = $this->calculateStatutoryDeduction('health',  $basic);
+        $napsa = $this->rates()->napsaEmployee($gross);
+        $nhima = $this->rates()->nhimaEmployee($basic, $gross);
         $paye  = $this->calculatePaye($gross);
 
         return $gross - $napsa - $nhima - $paye;
-    }
-
-    // =========================================================================
-    // STATUTORY DEDUCTION RESOLVER
-    // =========================================================================
-
-    private function calculateStatutoryDeduction(
-        string $category,
-        float  $base,
-        float  $cap = PHP_FLOAT_MAX
-    ): float {
-        $rule = $this->deductionRules
-            ->where('is_statutory', true)
-            ->where('category', $category)
-            ->first();
-
-        if (! $rule) {
-            return 0;
-        }
-
-        return $rule->formula_type === 'percentage'
-            ? min($base * ($rule->value / 100), $cap)
-            : min((float) $rule->value, $cap);
     }
 
     // =========================================================================
@@ -469,7 +537,16 @@ class PayrollEngine
 
         foreach ($adjustments->where('type', 'earning') as $adj) {
             $amount = (float) ($adj->value ?? 0);
-            if ($adj->isPAYEable()) {
+            // Gratuity and severance are taxed as ZamPayroll's rate set says, whatever the adjustment carries.
+            $kind = StatutoryRates::TERMINATION_CODES[strtoupper((string) $this->adjustmentRule($adj)?->code)] ?? null;
+            $profile = $kind ? $this->rates()->terminationProfile($kind) : null;
+            if ($profile !== null) {
+                match ($profile) {
+                    'taxable'    => $taxable   += $amount,
+                    'napsa_only' => $napsaOnly += $amount,
+                    default      => $nonTax    += $amount,
+                };
+            } elseif ($adj->isPAYEable()) {
                 $taxable   += $amount;
             } elseif ($adj->isNAPSAable()) {
                 $napsaOnly += $amount;
@@ -491,7 +568,7 @@ class PayrollEngine
     ): float {
         $total = 0;
 
-        foreach ($this->deductionRules->where('is_statutory', false) as $rule) {
+        foreach ($this->companyDeductionRules() as $rule) {
             $total += $this->resolveRuleAmount($rule);
         }
         foreach ($assignments->where('type', 'deduction') as $item) {
@@ -557,13 +634,33 @@ class PayrollEngine
         }
     }
 
+    /**
+     * PAYE, NAPSA and NHIMA always go on the payslip, even if a company rule was
+     * switched off or deleted — they are the law, not a company choice. The
+     * company's rule only supplies the code and name shown.
+     */
     private function writeStatutoryDeductions(Payroll $payroll, float $paye, float $napsa, float $nhima): void
     {
-        $amounts = ['tax' => $paye, 'pension' => $napsa, 'health' => $nhima];
+        $lines = [
+            'tax'     => ['D00', 'PAYE',  $paye],
+            'pension' => ['D01', 'NAPSA', $napsa],
+            'health'  => ['D02', 'NHIMA', $nhima],
+        ];
+        $companyRules = $this->allRules->where('type', 'deduction');
 
-        foreach ($this->deductionRules->where('is_statutory', true) as $rule) {
-            $this->addItem($payroll, $rule->code, $rule->name, 'deduction', $amounts[$rule->category] ?? 0);
+        foreach ($lines as $category => [$code, $name, $amount]) {
+            $rule = $companyRules->firstWhere('code', $code)
+                ?? $companyRules->where('is_statutory', true)->firstWhere('category', $category);
+            $this->addItem($payroll, $rule?->code ?? $code, $rule?->name ?? $name, 'deduction', $amount);
         }
+    }
+
+    /** Company deduction rules that are not PAYE, NAPSA or NHIMA. */
+    private function companyDeductionRules(): Collection
+    {
+        return $this->deductionRules
+            ->where('is_statutory', false)
+            ->reject(fn ($rule) => StatutoryRates::isLockedCode($rule->code));
     }
 
     private function writeNonStatutoryDeductions(
@@ -571,7 +668,7 @@ class PayrollEngine
         Collection $assignments,
         Collection $adjustments
     ): void {
-        foreach ($this->deductionRules->where('is_statutory', false) as $rule) {
+        foreach ($this->companyDeductionRules() as $rule) {
             $this->addItem($payroll, $rule->code, $rule->name, 'deduction',
                 round($this->resolveRuleAmount($rule), 2));
         }
@@ -627,30 +724,15 @@ class PayrollEngine
     }
 
     // =========================================================================
-    // ZRA PAYE — progressive brackets (legislated, not DB-driven)
+    // ZRA PAYE — progressive bands from ZamPayroll's rate set for the period
     // =========================================================================
 
-    public function calculatePaye(float $gross): float
+    /** @param string|\Carbon\CarbonInterface|null $period  defaults to the payroll being built, else this month */
+    public function calculatePaye(float $gross, $period = null): float
     {
-        $brackets = [
-            ['min' =>    0, 'max' =>  5100, 'rate' => 0.00],
-            ['min' => 5100, 'max' =>  7100, 'rate' => 0.20],
-            ['min' => 7100, 'max' =>  9200, 'rate' => 0.30],
-            ['min' => 9200, 'max' =>  null, 'rate' => 0.37],
-        ];
+        $rates = $period !== null ? StatutoryRates::forPeriod($period) : $this->rates();
 
-        $tax = 0;
-
-        foreach ($brackets as $bracket) {
-            if ($gross <= $bracket['min']) continue;
-            $upper   = $bracket['max'] ?? $gross;
-            $taxable = min($gross, $upper) - $bracket['min'];
-            if ($taxable > 0) {
-                $tax += $taxable * $bracket['rate'];
-            }
-        }
-
-        return $tax;
+        return $rates->paye($gross);
     }
 
     // =========================================================================
@@ -669,6 +751,9 @@ class PayrollEngine
         string  $type,
         float   $amount
     ): PayrollItem {
+        $amount = round($amount, 2);
+        $this->written[$type] = ($this->written[$type] ?? 0.0) + $amount;
+
         return PayrollItem::create([
             'payroll_id'  => $payroll->id,
             'code'        => $code,

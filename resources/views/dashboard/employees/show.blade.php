@@ -56,6 +56,17 @@
                 @if($canManage)
                     <a class="pp-btn pp-btn-primary pp-btn-sm" href="{{ route('employees.edit', $employee) }}"><i class="bi bi-pencil"></i> Edit profile</a>
                 @endif
+                @if($u->hasPermission('exits.manage'))
+                    @php $openExit = $employee->openExitCase(); @endphp
+                    @if($openExit)
+                        <a class="pp-btn pp-btn-ghost pp-btn-sm" href="{{ route('exits.show', $openExit) }}"><i class="bi bi-box-arrow-right"></i> Exit in progress</a>
+                    @elseif(strtolower($status) === 'active')
+                        <a class="pp-btn pp-btn-ghost pp-btn-sm" href="{{ route('exits.create', ['employee' => $employee->id]) }}"><i class="bi bi-box-arrow-right"></i> Exit / final pay</a>
+                    @endif
+                    @if(app(\App\Services\Exits\GratuityService::class)->isEligible($employee))
+                        <a class="pp-btn pp-btn-ghost pp-btn-sm" href="{{ route('gratuity.show', $employee) }}"><i class="bi bi-piggy-bank"></i> Gratuity {{ $canPay ? $k(app(\App\Services\Exits\GratuityService::class)->balance($employee)) : '' }}</a>
+                    @endif
+                @endif
                 <button type="button" class="pp-btn pp-btn-dark pp-btn-sm" data-ai-prompt="Tell me about {{ $employee->full_name }} ({{ $employee->employee_id }})"><i class="bi bi-stars"></i> Ask AI</button>
             </div>
         </div>

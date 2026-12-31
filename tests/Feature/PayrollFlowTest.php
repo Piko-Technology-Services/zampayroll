@@ -12,13 +12,17 @@ use App\Models\PayrollRunEvent;
 use App\Models\User;
 use App\Support\Tenancy;
 use Illuminate\Support\Facades\DB;
+use Tests\Concerns\UsesAdvancedPayroll;
 use Tests\TestCase;
 
 class PayrollFlowTest extends TestCase
 {
+    use UsesAdvancedPayroll;
+
     private function admin(): User
     {
         Tenancy::reset(); DB::setDefaultConnection('mysql');
+        $this->useAdvancedPayroll();
         return User::where('email', 'admin@pikozm.com')->first();
     }
 
@@ -26,7 +30,7 @@ class PayrollFlowTest extends TestCase
     {
         $admin = $this->admin();
         $cid = $admin->company_id;
-        $pat = User::create(['company_id' => $cid, 'name' => 'Pat Payroll', 'email' => 'pat@pikozm.com', 'password' => bcrypt('x12345678'), 'role' => 'payroll', 'email_verified_at' => now()]);
+        $pat = User::create(['company_id' => $cid, 'name' => 'Pat Payroll', 'email' => 'pat@pikozm.com', 'password' => bcrypt('x12345678'), 'role' => 'payroll', 'email_verified_at' => now(), 'payroll_mode' => 'advanced']);
         $this->actingAs($admin);
 
         // Admin sets a two-step chain

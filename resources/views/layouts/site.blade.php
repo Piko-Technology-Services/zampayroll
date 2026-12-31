@@ -87,6 +87,8 @@
                     <li><a href="{{ route('login') }}">Sign in</a></li>
                     <li><a href="{{ route('home') }}#demo">Book a demo</a></li>
                     <li><a href="{{ route('partners.show') }}">Become a partner</a></li>
+                    <li><a href="{{ route('hub.training') }}">Partner training</a></li>
+                    <li><a href="{{ route('hub.events') }}">Partner events</a></li>
                 </ul>
             </div>
             <div>

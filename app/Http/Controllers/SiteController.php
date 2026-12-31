@@ -45,6 +45,8 @@ class SiteController extends Controller
             ['/ai-assistant', '0.8', 'monthly'],
             ['/pricing', '0.9', 'monthly'],
             ['/partners', '0.8', 'monthly'],
+            ['/partners/training', '0.7', 'weekly'],
+            ['/partners/events', '0.7', 'weekly'],
             ['/register', '0.7', 'yearly'],
             ['/login', '0.5', 'yearly'],
             ['/terms', '0.3', 'yearly'],

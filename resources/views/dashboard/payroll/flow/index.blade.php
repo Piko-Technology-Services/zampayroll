@@ -22,9 +22,13 @@
             <p>Calculate, check, get it approved, pay. We'll walk you through each step.</p>
         </div>
         <div class="pr-head-actions">
+            @include('dashboard.payroll._mode-switch')
             <button type="button" class="pp-btn pp-btn-ghost" data-walkthrough><i class="bi bi-play-circle"></i> How payroll works</button>
             @if($u->hasPermission('payroll.finalize'))
                 <a href="{{ route('payroll-approvals.index') }}" class="pp-btn pp-btn-ghost"><i class="bi bi-diagram-3"></i> Approval chain</a>
+            @endif
+            @if($u->hasPermission('payroll.rules'))
+                <a href="{{ route('payroll.rules.structure') }}" class="pp-btn pp-btn-ghost"><i class="bi bi-pie-chart"></i> Pay structure</a>
             @endif
             @if($canRun)
                 <a href="{{ route('payroll.runs.create') }}" class="pp-btn pp-btn-primary"><i class="bi bi-plus-lg"></i> New pay run</a>

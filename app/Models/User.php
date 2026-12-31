@@ -38,6 +38,7 @@ class User extends Authenticatable implements MustVerifyEmail
      * @var list<string>
      */
     protected $fillable = [
+        'payroll_mode',
         'company_id',
         'employee_id',
         'name',

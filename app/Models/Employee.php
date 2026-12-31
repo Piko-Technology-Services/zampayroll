@@ -12,6 +12,8 @@ class Employee extends Model
 
     protected $fillable = [
 
+        'pay_structure',
+
         /*
         |--------------------------------------------------------------------------
         | IDENTIFICATION
@@ -55,6 +57,8 @@ class Employee extends Model
         'supervisor',
         'employment_status',
         'employment_nature',
+        'exit_date',
+        'exit_reason',
 
         /*
         |--------------------------------------------------------------------------
@@ -123,7 +127,9 @@ class Employee extends Model
         'probation_end'   => 'date',
         'contract_start'  => 'date',
         'contract_end'    => 'date',
+        'exit_date'       => 'date',
         'uploads'         => 'array',
+        'pay_structure'   => 'array',   // own allowance % of basic, kept when the company changes structure for new hires only
         'salary'          => 'decimal:2',
     ];
 
@@ -315,5 +321,26 @@ class Employee extends Model
     public function attendances()
     {
         return $this->hasMany(Attendance::class);
+    }
+
+    public function gratuityAccruals()
+    {
+        return $this->hasMany(GratuityAccrual::class);
+    }
+
+    public function exitCases()
+    {
+        return $this->hasMany(ExitCase::class);
+    }
+
+    public function payAdvances()
+    {
+        return $this->hasMany(PayAdvance::class);
+    }
+
+    /** The leaver's case that is still open (not paid or cancelled), if any. */
+    public function openExitCase(): ?ExitCase
+    {
+        return $this->exitCases()->whereIn('status', ExitCase::OPEN)->latest('id')->first();
     }
 }

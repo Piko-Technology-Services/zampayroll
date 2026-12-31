@@ -5,7 +5,7 @@
     $complianceInbox = \App\Services\Compliance\Approvals::pendingCountFor($u ?? auth()->user());
     $pendingLeave = $can('leave.approve') ? \App\Models\LeaveRequest::whereIn('status', \App\Models\LeaveRequest::OPEN)->count() : null;
     $pendingPay = ($can('overtime.approve') ? \App\Models\OvertimeRequest::where('status', 'pending')->count() : 0)
-        + ($can('loans.manage') ? \App\Models\LoanRequest::where('status', 'pending')->count() : 0);
+        + ($can('loans.manage') ? \App\Models\LoanRequest::where('status', 'pending')->count() + \App\Models\PayAdvance::where('status', 'pending')->count() : 0);
     // Pay runs waiting for this person's approval
     if ($can('payroll.view')) {
         $approvalsSvc = app(\App\Services\PayrollApprovals::class);
@@ -21,13 +21,13 @@
     // [route, active-match, exclude-match, icon, label, hint, badge]
     $nav = array_filter([
         ['dashboard', 'dashboard', [], 'bi-house-door', 'Home', 'See what\'s happening today', null],
-        $can('employees.view') ? ['employees.index', 'employees.*', [], 'bi-people', 'Team', 'Employees & onboarding', null] : null,
+        $can('employees.view') ? ['employees.index', ['employees.*', 'exits.*'], [], 'bi-people', 'Team', 'Employees, onboarding & exits', null] : null,
         $can('employees.view') ? ['departments.index', 'departments.*', [], 'bi-diagram-3', 'Departments', 'Teams & headcount', null] : null,
         $can('attendance.view') ? ['attendance.calendar', 'attendance.*', [], 'bi-clock-history', 'Attendance', 'Who is in today', null] : null,
         $can('leave.view') ? ['leave.dashboard', 'leave.*', [], 'bi-calendar2-heart', 'Leave', 'Requests & balances', $pendingLeave] : null,
         $payRoute ? ($can('payroll.view')
-            ? [$payRoute, ['payroll.*', 'overtime.*', 'loan.*'], ['payroll.reports.*'], 'bi-cash-stack', 'Payroll', 'Payslips, overtime, gratuity & loans', $pendingPay]
-            : [$payRoute, ['overtime.*', 'loan.*'], [], $can('overtime.approve') ? 'bi-alarm' : 'bi-cash-coin', $can('overtime.approve') ? 'Overtime' : 'Loans', $can('overtime.approve') && $can('loans.view') ? 'Overtime & loan requests' : 'Requests to review', $pendingPay]) : null,
+            ? [$payRoute, ['payroll.*', 'overtime.*', 'loan.*', 'pay-on-demand.*', 'gratuity.*'], ['payroll.reports.*'], 'bi-cash-stack', 'Payroll', 'Payslips, overtime, gratuity & loans', $pendingPay]
+            : [$payRoute, ['overtime.*', 'loan.*', 'pay-on-demand.*'], [], $can('overtime.approve') ? 'bi-alarm' : 'bi-cash-coin', $can('overtime.approve') ? 'Overtime' : 'Loans', $can('overtime.approve') && $can('loans.view') ? 'Overtime & loan requests' : 'Requests to review', $pendingPay]) : null,
         $can('reports.view') ? ['payroll.reports.index', 'payroll.reports.*', [], 'bi-file-earmark-text', 'Taxes & Statutory Returns', 'PAYE, NAPSA, NHIMA & internal reports', null] : null,
         ($can('compliance.view') || $can('compliance.contracts') || $can('compliance.policies') || $can('compliance.documents.view') || $complianceInbox)
             ? [($can('compliance.view') ? 'compliance.index' : ($can('compliance.documents.view') ? 'compliance.documents.index' : 'compliance.approvals.index')),

@@ -122,7 +122,7 @@ class PayrollApprovals
 
     /* ------------------------------------------------------------------ */
 
-    public function submit(PayrollRun $run, User $by, ?string $comment = null): void
+    public function submit(PayrollRun $run, User $by, ?string $comment = null, bool $notify = true): void
     {
         if (! $run->isEditable()) {
             throw new \DomainException('This payroll has already been submitted.');
@@ -142,7 +142,29 @@ class PayrollApprovals
         ] + $this->totals($run, true));
 
         $this->log($run, 'submitted', $by, $comment);
-        $this->notifyStep($run->fresh());
+        if ($notify) {
+            $this->notifyStep($run->fresh());
+        }
+    }
+
+    /**
+     * True when this person can submit and approve in one go: the approval
+     * chain is a single step, they are one of its approvers, and the company
+     * allows the preparer to approve their own payroll. ("Approve & pay" in
+     * Simple mode.) Both a submitted and an approved event are still logged.
+     */
+    public function canApproveInOneStep(?User $user): bool
+    {
+        $chain = $this->chain();
+        if (! $user || count($chain) !== 1) {
+            return false;
+        }
+        $company = Tenancy::company();
+        if ($company && ! $company->payroll_allow_self_approval) {
+            return false;
+        }
+
+        return $this->approversFor($chain[0])->contains('id', $user->id);
     }
 
     public function approve(PayrollRun $run, User $by, ?string $comment = null): void
@@ -217,6 +239,11 @@ class PayrollApprovals
 
         $reversed = 0;
         DB::transaction(function () use ($run, $by, $reason, &$reversed) {
+            // Final pay, gratuity and pay-on-demand recoveries recorded at approval are undone first.
+            app(\App\Services\Exits\ExitService::class)->onRunUnlocked($run);
+            app(\App\Services\Exits\GratuityService::class)->reverseForRun($run);
+            app(\App\Services\PayOnDemand\PayOnDemandService::class)->onRunUnlocked($run);
+
             $loans = app(LoanRepaymentService::class);
             foreach ($run->payrolls()->get() as $payroll) {
                 $reversed += $loans->reverseDeductions($payroll);
@@ -254,6 +281,12 @@ class PayrollApprovals
             foreach ($run->payrolls()->get() as $payroll) {
                 $loans->recordDeductions($payroll);
             }
+
+            // Gratuity earned this month, then leavers' cases close (marking gratuity paid),
+            // then pay drawn early is marked recovered.
+            app(\App\Services\Exits\GratuityService::class)->recordForRun($run);
+            app(\App\Services\Exits\ExitService::class)->onRunLocked($run);
+            app(\App\Services\PayOnDemand\PayOnDemandService::class)->onRunLocked($run);
 
             $run->update([
                 'status'       => PayrollRun::APPROVED,
@@ -297,6 +330,10 @@ class PayrollApprovals
             'paye'   => (float) ($codes['D00'] ?? 0),
             'napsa'  => (float) ($codes['D01'] ?? 0),
             'nhima'  => (float) ($codes['D02'] ?? 0),
+            // Employer costs worked out by the engine (empty for runs calculated before they were recorded)
+            'employer_napsa' => (float) $run->payrolls()->sum('employer_napsa'),
+            'employer_nhima' => (float) $run->payrolls()->sum('employer_nhima'),
+            'sdl'            => (float) $run->payrolls()->sum('sdl'),
         ];
     }
 

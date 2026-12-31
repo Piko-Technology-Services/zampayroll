@@ -25,6 +25,11 @@
         ['NHIMA', $totals['nhima'], $prevTotals['nhima'] ?? null, true],
         ['Take-home', $totals['net_pay'], $prevTotals['net_pay'] ?? null, true],
     ];
+    $employerCost = ($totals['employer_napsa'] ?? 0) + ($totals['employer_nhima'] ?? 0) + ($totals['sdl'] ?? 0);
+    if ($employerCost > 0) {
+        $prevEmployer = isset($prevTotals['sdl']) ? ($prevTotals['employer_napsa'] + $prevTotals['employer_nhima'] + $prevTotals['sdl']) : null;
+        $kpis[] = ['Employer NAPSA, NHIMA & SDL', $employerCost, $prevEmployer ?: null, true];
+    }
     $lastLock = $run->events->where('action', 'locked')->last();
     $drawerRows = $rows->map(fn ($r) => [
         'pid' => $r['payroll']->id,
@@ -55,6 +60,7 @@
             </p>
         </div>
         <div class="pr-head-actions">
+            @include('dashboard.payroll._mode-switch')
             @if($canEdit)
                 <a class="pp-btn pp-btn-ghost pp-btn-sm" href="{{ route('payroll.runs.editor', $run) }}" title="Line-by-line editor, bulk adjustments and imports"><i class="bi bi-sliders"></i> Advanced editor</a>
             @endif

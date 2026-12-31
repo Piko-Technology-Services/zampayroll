@@ -14,7 +14,7 @@
 
     <table class="ps-strip"><tr>
         <td>STRICTLY PRIVATE &amp; CONFIDENTIAL</td>
-        <td class="r">{{ $s['final'] ? 'PAYSLIP' : 'DRAFT PAYSLIP — NOT FINAL' }} &nbsp;·&nbsp; {{ strtoupper($s['periodLabel']) }}</td>
+        <td class="r">{{ $s['final'] ? (! empty($s['finalPay']) ? ($s['finalPay'] === 'contract_renewal' ? 'PAYSLIP · INCLUDES GRATUITY' : 'FINAL PAYSLIP') : 'PAYSLIP') : (! empty($s['finalPay']) ? 'DRAFT FINAL PAYSLIP — NOT FINAL' : 'DRAFT PAYSLIP — NOT FINAL') }} &nbsp;·&nbsp; {{ strtoupper($s['periodLabel']) }}</td>
     </tr></table>
 
     <table class="ps-head"><tr>

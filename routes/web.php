@@ -72,6 +72,23 @@ Route::post('/partners', [\App\Http\Controllers\Partner\PartnerSignupController:
 Route::get('/join/{code}', [\App\Http\Controllers\Partner\PartnerSignupController::class, 'join'])->name('partners.join');
 Route::get('/partner-code/check', [\App\Http\Controllers\Partner\PartnerSignupController::class, 'check'])->name('partners.check')->middleware('throttle:30,1');
 
+// Partner hub: public training library and events (no sign-in needed)
+Route::prefix('partners')->name('hub.')->controller(\App\Http\Controllers\PartnerHubController::class)->group(function () {
+    Route::get('/training', 'training')->name('training');
+    Route::get('/training/{material:slug}', 'material')->name('material');
+    Route::post('/training/{material:slug}/comments', 'comment')->name('comment')->middleware('throttle:5,1');
+    Route::get('/training/{material:slug}/video', 'video')->name('video');
+    Route::get('/training/{material:slug}/cover', 'cover')->name('cover');
+    Route::get('/files/{file}', 'file')->name('file');
+    Route::get('/events', 'events')->name('events');
+    Route::get('/events/calendar.ics', 'icsAll')->name('ics.all');
+    Route::get('/events/{event:slug}', 'event')->name('event');
+    Route::post('/events/{event:slug}/register', 'register')->name('register')->middleware('throttle:10,1');
+    Route::get('/events/{event:slug}/calendar.ics', 'ics')->name('ics');
+    Route::post('/subscribe', 'subscribe')->name('subscribe')->middleware('throttle:6,1');
+    Route::get('/unsubscribe/{token}', 'unsubscribe')->name('unsubscribe');
+});
+
 // Partner dashboard (partner accounts only)
 Route::middleware(['auth', 'partner'])->prefix('partner')->name('partner.')->group(function () {
     Route::get('/', [\App\Http\Controllers\Partner\PartnerDashboardController::class, 'index'])->name('dashboard');
@@ -132,9 +149,45 @@ Route::middleware(['auth', 'platform'])->prefix('platform')->name('platform.')->
     Route::get('/settings', [$c, 'settings'])->name('settings');
     Route::post('/settings', [$c, 'saveSettings'])->name('settings.save');
     Route::get('/audit', [$c, 'audit'])->name('audit');
+    $sr = \App\Http\Controllers\Platform\StatutoryRatesController::class;
+    Route::get('/statutory-rates', [$sr, 'index'])->name('statutory.index');
+    Route::get('/statutory-rates/new', [$sr, 'create'])->name('statutory.create');
+    Route::post('/statutory-rates', [$sr, 'store'])->name('statutory.store');
+    Route::get('/statutory-rates/{set}/edit', [$sr, 'edit'])->name('statutory.edit');
+    Route::put('/statutory-rates/{set}', [$sr, 'update'])->name('statutory.update');
     Route::get('/partners', [\App\Http\Controllers\Platform\PartnerAdminController::class, 'index'])->name('partners');
     Route::get('/partners/{partner}', [\App\Http\Controllers\Platform\PartnerAdminController::class, 'show'])->name('partners.show');
     Route::post('/partners/{partner}/action', [\App\Http\Controllers\Platform\PartnerAdminController::class, 'action'])->name('partners.action');
+    // Partner hub: training materials, events, comments and subscribers
+    $hub = \App\Http\Controllers\Platform\PartnerHubAdminController::class;
+    $hev = \App\Http\Controllers\Platform\PartnerHubEventsController::class;
+    Route::get('/partner-hub', [$hub, 'index'])->name('hub.materials');
+    Route::get('/partner-hub/materials/new', [$hub, 'create'])->name('hub.materials.create');
+    Route::post('/partner-hub/materials', [$hub, 'store'])->name('hub.materials.store');
+    Route::get('/partner-hub/materials/{material}/edit', [$hub, 'edit'])->name('hub.materials.edit');
+    Route::put('/partner-hub/materials/{material}', [$hub, 'update'])->name('hub.materials.update');
+    Route::delete('/partner-hub/materials/{material}', [$hub, 'destroy'])->name('hub.materials.destroy');
+    Route::delete('/partner-hub/files/{file}', [$hub, 'destroyFile'])->name('hub.files.destroy');
+    Route::post('/partner-hub/files/{file}/default', [$hub, 'defaultCaption'])->name('hub.files.default');
+    Route::get('/partner-hub/categories', [$hub, 'categories'])->name('hub.categories');
+    Route::post('/partner-hub/categories', [$hub, 'storeCategory'])->name('hub.categories.store');
+    Route::put('/partner-hub/categories/{category}', [$hub, 'updateCategory'])->name('hub.categories.update');
+    Route::delete('/partner-hub/categories/{category}', [$hub, 'destroyCategory'])->name('hub.categories.destroy');
+    Route::get('/partner-hub/comments', [$hub, 'comments'])->name('hub.comments');
+    Route::post('/partner-hub/comments/{comment}', [$hub, 'commentAction'])->name('hub.comments.action');
+    Route::get('/partner-hub/subscribers', [$hub, 'subscribers'])->name('hub.subscribers');
+    Route::post('/partner-hub/subscribers', [$hub, 'subscriberAction'])->name('hub.subscribers.action');
+    Route::get('/partner-hub/events', [$hev, 'index'])->name('hub.events');
+    Route::get('/partner-hub/events/new', [$hev, 'create'])->name('hub.events.create');
+    Route::post('/partner-hub/events', [$hev, 'store'])->name('hub.events.store');
+    Route::get('/partner-hub/events/{event}/edit', [$hev, 'edit'])->name('hub.events.edit');
+    Route::put('/partner-hub/events/{event}', [$hev, 'update'])->name('hub.events.update');
+    Route::delete('/partner-hub/events/{event}', [$hev, 'destroy'])->name('hub.events.destroy');
+    Route::post('/partner-hub/events/{event}/cancel', [$hev, 'cancel'])->name('hub.events.cancel');
+    Route::post('/partner-hub/events/{event}/attendance', [$hev, 'attendance'])->name('hub.events.attendance');
+    Route::post('/partner-hub/events/{event}/message', [$hev, 'message'])->name('hub.events.message');
+    Route::get('/partner-hub/events/{event}/registrations.csv', [$hev, 'csv'])->name('hub.events.csv');
+    Route::delete('/partner-hub/events/{event}/registrations/{registration}', [$hev, 'removeRegistration'])->name('hub.events.registrations.destroy');
 });
 
 // DPO Pay: card popup return + server-to-server notification (verified with DPO, no sign-in needed)
@@ -470,6 +523,44 @@ Route::middleware(['auth', 'staff'])->prefix('loan/ledger')->name('loan.ledger.'
     Route::post('/{loan}/payments', [LoanLedgerController::class, 'recordPayment'])->name('payments.store');
 });
 
+/*
+|--------------------------------------------------------------------------
+| EXITS & FINAL PAY · GRATUITY · PAY ON DEMAND
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth', 'staff'])->prefix('exits')->name('exits.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\ExitController::class, 'index'])->name('index');
+    Route::get('/new', [\App\Http\Controllers\ExitController::class, 'create'])->name('create');
+    Route::post('/', [\App\Http\Controllers\ExitController::class, 'store'])->name('store');
+    Route::get('/{exitCase}', [\App\Http\Controllers\ExitController::class, 'show'])->name('show');
+    Route::put('/{exitCase}', [\App\Http\Controllers\ExitController::class, 'update'])->name('update');
+    Route::post('/{exitCase}/lines', [\App\Http\Controllers\ExitController::class, 'lines'])->name('lines');
+    Route::post('/{exitCase}/recalculate', [\App\Http\Controllers\ExitController::class, 'recalculate'])->name('recalculate');
+    Route::post('/{exitCase}/approve', [\App\Http\Controllers\ExitController::class, 'approve'])->name('approve');
+    Route::post('/{exitCase}/reopen', [\App\Http\Controllers\ExitController::class, 'reopen'])->name('reopen');
+    Route::post('/{exitCase}/cancel', [\App\Http\Controllers\ExitController::class, 'cancel'])->name('cancel');
+    Route::post('/{exitCase}/checklist/add', [\App\Http\Controllers\ExitController::class, 'addChecklist'])->name('checklist.add');
+    Route::post('/{exitCase}/checklist/{key}', [\App\Http\Controllers\ExitController::class, 'checklist'])->name('checklist');
+    Route::get('/{exitCase}/statement', [\App\Http\Controllers\ExitController::class, 'statement'])->name('statement');
+});
+Route::middleware(['auth', 'staff'])->prefix('gratuity')->name('gratuity.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\GratuityController::class, 'index'])->name('index');
+    Route::get('/export', [\App\Http\Controllers\GratuityController::class, 'export'])->name('export');
+    Route::post('/settings', [\App\Http\Controllers\GratuityController::class, 'settings'])->name('settings');
+    Route::get('/employees/{employee}', [\App\Http\Controllers\GratuityController::class, 'show'])->name('show');
+    Route::post('/employees/{employee}/rebuild', [\App\Http\Controllers\GratuityController::class, 'rebuild'])->name('rebuild');
+    Route::post('/employees/{employee}/opening', [\App\Http\Controllers\GratuityController::class, 'opening'])->name('opening');
+    Route::delete('/accruals/{accrual}', [\App\Http\Controllers\GratuityController::class, 'destroyAccrual'])->name('accruals.destroy');
+});
+Route::middleware(['auth', 'staff'])->prefix('pay-on-demand')->name('pay-on-demand.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\PayOnDemandController::class, 'index'])->name('index');
+    Route::post('/settings', [\App\Http\Controllers\PayOnDemandController::class, 'settings'])->name('settings');
+    Route::post('/{payAdvance}/approve', [\App\Http\Controllers\PayOnDemandController::class, 'approve'])->name('approve');
+    Route::post('/{payAdvance}/reject', [\App\Http\Controllers\PayOnDemandController::class, 'reject'])->name('reject');
+    Route::post('/{payAdvance}/cancel', [\App\Http\Controllers\PayOnDemandController::class, 'cancel'])->name('cancel');
+    Route::post('/{payAdvance}/disburse', [\App\Http\Controllers\PayOnDemandController::class, 'disburse'])->name('disburse');
+});
+
 
 Route::middleware(['auth', 'staff'])->prefix('payroll')->name('payroll.')->group(function () {
 
@@ -501,6 +592,9 @@ Route::middleware(['auth', 'staff'])->prefix('payroll')->name('payroll.')->group
     Route::get('/runs/{run}/editor', [PayrollRunController::class, 'show'])->name('runs.editor');
     Route::post('/runs/{run}/submit', [\App\Http\Controllers\PayrollFlowController::class, 'submit'])->name('runs.submit');
     Route::post('/runs/{run}/approve', [\App\Http\Controllers\PayrollFlowController::class, 'approve'])->name('runs.approve');
+    Route::post('/runs/{run}/approve-and-lock', [\App\Http\Controllers\PayrollFlowController::class, 'approveAndLock'])->name('runs.approveAndLock');
+    // Simple / Advanced payroll screens (remembered per person)
+    Route::post('/mode', [\App\Http\Controllers\SimplePayrollController::class, 'mode'])->name('mode');
     Route::post('/runs/{run}/send-back', [\App\Http\Controllers\PayrollFlowController::class, 'sendBack'])->name('runs.sendBack');
     Route::post('/runs/{run}/recall', [\App\Http\Controllers\PayrollFlowController::class, 'recall'])->name('runs.recall');
     Route::post('/runs/{run}/paid', [\App\Http\Controllers\PayrollFlowController::class, 'markPaid'])->name('runs.paid');
@@ -524,6 +618,10 @@ Route::middleware(['auth', 'staff'])->prefix('payroll')->name('payroll.')->group
     Route::patch('/rules/{rule}',     [PayrollRuleController::class, 'update'])->name('rules.update');
     Route::delete('/rules/{rule}',    [PayrollRuleController::class, 'destroy'])->name('rules.destroy');
     Route::post('/rules/seed',        [PayrollRuleController::class, 'seedDefaults'])->name('rules.seedDefaults');
+
+    // Pay structure: basic pay as a share of gross (needs payroll.rules)
+    Route::get('/rules/structure',    [\App\Http\Controllers\PayStructureController::class, 'index'])->name('rules.structure');
+    Route::post('/rules/structure',   [\App\Http\Controllers\PayStructureController::class, 'update'])->name('rules.structure.update');
 
     
     Route::post('/runs/{run}/adjustments',          [PayrollRunController::class, 'storeAdjustment'])->name('runs.adjustments.store');
@@ -712,6 +810,11 @@ Route::middleware(['auth', 'employee', 'force.password'])->prefix('portal')->nam
     Route::get('/loans', [PortalRequestController::class, 'loans'])->name('loans');
     Route::post('/loans', [PortalRequestController::class, 'storeLoan'])->name('loans.store');
     Route::delete('/loans/{loanRequest}', [PortalRequestController::class, 'cancelLoan'])->name('loans.cancel');
+
+    // Pay on demand (earned pay drawn before payday)
+    Route::get('/pay-on-demand', [\App\Http\Controllers\Portal\PortalPayOnDemandController::class, 'index'])->name('pay-on-demand');
+    Route::post('/pay-on-demand', [\App\Http\Controllers\Portal\PortalPayOnDemandController::class, 'store'])->middleware('throttle:10,1')->name('pay-on-demand.store');
+    Route::delete('/pay-on-demand/{payAdvance}', [\App\Http\Controllers\Portal\PortalPayOnDemandController::class, 'cancel'])->name('pay-on-demand.cancel');
     // My employment documents & company policies
     Route::get('/documents', [\App\Http\Controllers\Portal\PortalDocumentController::class, 'index'])->name('documents.index');
     Route::get('/documents/contracts/{contract}', [\App\Http\Controllers\Portal\PortalDocumentController::class, 'contract'])->name('documents.contract');

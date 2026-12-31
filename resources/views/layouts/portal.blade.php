@@ -11,11 +11,14 @@
         $isBoard ? null : ['portal.leave', 'bi-calendar2-heart', 'Leave'],
         $isBoard ? null : ['portal.overtime', 'bi-alarm', 'Overtime'],
         ['portal.loans', 'bi-cash-coin', 'Loans'],
+        app(\App\Services\PayOnDemand\PayOnDemandService::class)->settings($portalEmployee?->company_id)['enabled'] && ! $isBoard ? ['portal.pay-on-demand', 'bi-lightning-charge', 'Pay on demand'] : null,
         ['portal.documents.index', 'bi-folder2-open', 'Documents'],
         $isBoard ? null : ['portal.attendance', 'bi-calendar-check', 'Attendance'],
     ]));
     // The phone bar has room for five; attendance and overtime live in the account menu there.
-    $mobileNav = array_values(array_filter($nav, fn ($n) => ! in_array($n[0], ['portal.attendance', 'portal.overtime'], true)));
+    $mobileNav = array_values(array_filter($nav, fn ($n) => ! in_array($n[0], ['portal.attendance', 'portal.overtime', 'portal.pay-on-demand'], true)));
+    // The desktop bar fits seven; with pay on demand on, attendance moves to the account menu (it is already listed there).
+    $deskNav = count($nav) > 7 ? array_values(array_filter($nav, fn ($n) => $n[0] !== 'portal.attendance')) : $nav;
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -50,7 +53,7 @@
         </a>
 
         <nav class="pt-nav" aria-label="Portal">
-            @foreach($nav as [$route, $icon, $label])
+            @foreach($deskNav as [$route, $icon, $label])
                 <a href="{{ route($route) }}" class="{{ request()->routeIs(\Illuminate\Support\Str::beforeLast($route, '.index') . '*') ? 'active' : '' }}"><i class="bi {{ $icon }}"></i>{{ $label }}</a>
             @endforeach
         </nav>
@@ -76,7 +79,8 @@
                 @endif
                 <li><a class="dropdown-item" href="{{ route('portal.profile') }}"><i class="bi bi-person me-2"></i>My profile</a></li>
                 @unless($isBoard)<li><a class="dropdown-item" href="{{ route('portal.attendance') }}"><i class="bi bi-calendar-check me-2"></i>My attendance</a></li>
-                <li class="d-lg-none"><a class="dropdown-item" href="{{ route('portal.overtime') }}"><i class="bi bi-alarm me-2"></i>Overtime</a></li>@endunless
+                <li class="d-lg-none"><a class="dropdown-item" href="{{ route('portal.overtime') }}"><i class="bi bi-alarm me-2"></i>Overtime</a></li>
+                @if(collect($nav)->contains(fn ($n) => $n[0] === 'portal.pay-on-demand'))<li class="d-lg-none"><a class="dropdown-item" href="{{ route('portal.pay-on-demand') }}"><i class="bi bi-lightning-charge me-2"></i>Pay on demand</a></li>@endif @endunless
                 <li><a class="dropdown-item" href="{{ route('portal.password.edit') }}"><i class="bi bi-key me-2"></i>Change password</a></li>
                 <li><hr class="dropdown-divider"></li>
                 <li>

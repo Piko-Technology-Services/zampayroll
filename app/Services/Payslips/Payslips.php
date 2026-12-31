@@ -58,13 +58,15 @@ class Payslips
             'paye'        => $code(self::PAYE),
             'napsa'       => $code(self::NAPSA),
             'nhima'       => $code(self::NHIMA),
-            'employerNapsa' => $code(self::NAPSA),   // employer matches the employee's 5%
-            'employerNhima' => $code(self::NHIMA),   // employer matches the employee's 1%
+            // Employer shares as worked out by the engine from ZamPayroll's rates (older payslips: same as the employee's)
+            'employerNapsa' => $payroll->employer_napsa !== null ? (float) $payroll->employer_napsa : $code(self::NAPSA),
+            'employerNhima' => $payroll->employer_nhima !== null ? (float) $payroll->employer_nhima : $code(self::NHIMA),
             'ytd'         => $this->ytd($payroll, $period),
             'bank'        => trim(($e?->bank_name ?? '') . ' ' . $this->mask($e?->bank_account_no)),
             'leaveBalance' => $e?->leave_days_balance,
             'status'      => $run?->statusLabel() ?? '',
             'final'       => $run ? $run->isLocked() : false,
+            'finalPay'    => $run && $e ? \App\Models\ExitCase::where('payroll_run_id', $run->id)->where('employee_id', $e->id)->whereIn('status', ['in_payroll', 'paid'])->value('reason') : null,
             'generatedAt' => now(),
         ];
     }

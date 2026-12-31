@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PayrollRule;
+use App\Services\Statutory\StatutoryRates;
 use Illuminate\Http\Request;
 
 class PayrollRuleController extends Controller
@@ -43,12 +44,53 @@ class PayrollRuleController extends Controller
             $query->where('type', $type);
         }
 
-        $rules = $query->orderBy('type')->orderBy('sort_order')->orderBy('name')->get();
+        $rules = $query->orderBy('type')->orderBy('sort_order')->orderBy('name')->get()
+            ->map(function (PayrollRule $rule) {
+                $row = $rule->toArray();
+                $row['locked'] = $this->isLocked($rule);
+                $row['locked_fields'] = $this->lockedFields($rule);
+                $row['locked_note'] = $row['locked']
+                    ? 'Set by ZamPayroll for every company'
+                    : ($row['locked_fields'] ? 'Tax treatment set by ZamPayroll' : null);
+
+                return $row;
+            });
+
+        $rates = StatutoryRates::forPeriod($request->get('period'));
 
         return response()->json([
-            'success' => true,
-            'rules'   => $rules,
+            'success'   => true,
+            'rules'     => $rules,
+            // Read-only statutory rates in force, kept by ZamPayroll
+            'statutory' => [
+                'label'   => StatutoryRates::setFor($request->get('period'))?->label ?? '2026 rates',
+                'summary' => $rates->summary(),
+            ],
         ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | STATUTORY RULES ARE READ-ONLY FOR CLIENTS
+    |--------------------------------------------------------------------------
+    | PAYE, NAPSA, NHIMA and the NAPSA cap come from ZamPayroll's rate set, and
+    | so does the tax treatment of gratuity and severance. Clients can see these
+    | rules but not change or delete them.
+    */
+    private function isLocked(PayrollRule $rule): bool
+    {
+        return (bool) $rule->is_statutory || StatutoryRates::isLockedCode($rule->code) || $rule->type === 'system';
+    }
+
+    /** Fields of an otherwise editable rule that clients cannot change. */
+    private function lockedFields(PayrollRule $rule): array
+    {
+        return isset(StatutoryRates::TERMINATION_CODES[strtoupper((string) $rule->code)]) ? ['tax_profile'] : [];
+    }
+
+    private function lockedResponse(string $message = 'This rule is set by ZamPayroll and follows the law. It cannot be changed here.')
+    {
+        return response()->json(['success' => false, 'message' => $message], 403);
     }
 
     /*
@@ -71,11 +113,16 @@ class PayrollRuleController extends Controller
             'sort_order'   => 'nullable|integer',
         ]);
 
+        if (StatutoryRates::isLockedCode($validated['code'] ?? null) || $validated['type'] === 'system') {
+            return $this->lockedResponse('PAYE, NAPSA and NHIMA are set by ZamPayroll. Choose another code for your own rule.');
+        }
+
         $validated['active'] = true;
 
         foreach (self::BOOLEAN_FIELDS as $field) {
             $validated[$field] = $request->boolean($field);
         }
+        $validated['is_statutory'] = false;   // statutory rules are ZamPayroll's
 
         $rule = PayrollRule::create($validated);
 
@@ -129,6 +176,16 @@ class PayrollRuleController extends Controller
             'is_pensionable'      => 'sometimes|boolean',
         ]);
 
+        if ($this->isLocked($rule)) {
+            return $this->lockedResponse();
+        }
+        if (array_intersect(array_keys($validated), $this->lockedFields($rule))) {
+            return $this->lockedResponse('How this payment is taxed is set by ZamPayroll and follows the law.');
+        }
+        if (! empty($validated['is_statutory']) || StatutoryRates::isLockedCode($validated['code'] ?? null)) {
+            return $this->lockedResponse('Only ZamPayroll can set statutory rules.');
+        }
+
         // Re-cast booleans explicitly — Laravel's validated array already
         // converts "true"/"1"/true to real booleans via the 'boolean' rule,
         // but we only touch fields that were actually present in the payload.
@@ -148,6 +205,10 @@ class PayrollRuleController extends Controller
     */
     public function destroy(PayrollRule $rule)
     {
+        if ($this->isLocked($rule) || $this->lockedFields($rule)) {
+            return $this->lockedResponse('This rule is needed by ZamPayroll and cannot be deleted.');
+        }
+
         $name = $rule->name;
         $rule->delete();
 

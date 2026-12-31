@@ -4,13 +4,14 @@
     $can = fn ($p) => $u?->hasPermission($p);
     $modules = [
         'people' => [
-            'match' => ['employees.*', 'departments.*'],
+            'match' => ['employees.*', 'departments.*', 'exits.*'],
             'title' => 'Team',
             'tabs' => [
                 ['employees.index', 'All employees', 'bi-people', ['employees.index', 'employees.show', 'employees.edit'], 'employees.view'],
                 ['employees.create', 'Add employee', 'bi-person-plus', ['employees.create'], 'employees.manage'],
                 ['departments.index', 'Departments', 'bi-diagram-3', ['departments.*'], 'employees.view'],
                 ['employees.import.wizard', 'Import a list', 'bi-upload', ['employees.import.wizard'], 'employees.import'],
+                ['exits.index', 'Exits & final pay', 'bi-box-arrow-right', ['exits.*'], 'exits.manage'],
                 ['employees.changes.index', 'Change requests' . (($n = $can('employees.manage') ? \App\Models\EmployeeChangeRequest::where('status', 'pending')->count() : 0) ? " ({$n})" : ''), 'bi-shield-check', ['employees.changes.*'], 'employees.manage'],
             ],
             'actions' => [
@@ -68,12 +69,14 @@
             ],
         ],
         'payroll' => [
-            'match' => ['payroll.*', 'overtime.*', 'loan.*'],
+            'match' => ['payroll.*', 'overtime.*', 'loan.*', 'pay-on-demand.*', 'gratuity.*'],
             'title' => 'Payroll',
             'tabs' => [
                 ['payroll.runs.index', 'Payroll', 'bi-play-circle', ['payroll.runs.*', 'payroll.show', 'payroll.index'], 'payroll.view'],
                 ['overtime.dashboard', 'Overtime', 'bi-alarm', ['overtime.*'], 'overtime.approve'],
                 ['loan.dashboard', 'Loans', 'bi-cash-coin', ['loan.dashboard', 'loan.ledger.*'], 'loans.view'],
+                ['pay-on-demand.index', 'Pay on demand' . (($n = $can('loans.manage') ? \App\Models\PayAdvance::whereIn('status', ['pending', 'approved'])->count() : 0) ? " ({$n})" : ''), 'bi-lightning-charge', ['pay-on-demand.*'], 'loans.view'],
+                ['gratuity.index', 'Gratuity', 'bi-piggy-bank', ['gratuity.*'], 'exits.manage'],
             ],
             'actions' => [
                 ['ai' => 'Prepare this month\'s payroll.', 'label' => 'Prepare with AI', 'icon' => 'bi-stars', 'perm' => 'payroll.run'],

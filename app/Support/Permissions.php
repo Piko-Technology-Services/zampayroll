@@ -29,7 +29,11 @@ class Permissions
             'overtime.approve' => 'Review and approve overtime',
             'loans.view'       => 'See loan requests and the loan ledger',
             'loans.manage'     => 'Approve loans and record repayments',
-            'loans.disburse'   => 'Record loan payouts (money paid to the employee)',
+            'loans.disburse'   => 'Record loan and pay-on-demand payouts (money paid to the employee)',
+        ],
+        'Exits & gratuity' => [
+            'exits.manage'  => 'Prepare exits and final pay; track gratuity on fixed-term contracts',
+            'exits.approve' => 'Approve final pay (gratuity, leave payout, notice, redundancy)',
         ],
         'Payroll' => [
             'payroll.view'     => 'See payroll runs and payslips',
@@ -67,14 +71,14 @@ class Permissions
             'name' => 'HR Officer',
             'description' => 'Runs people, attendance, leave and day-to-day requests.',
             'permissions' => ['employees.view', 'employees.manage', 'employees.import', 'portal.manage', 'attendance.view', 'attendance.manage',
-                'leave.view', 'leave.approve', 'overtime.approve', 'loans.view', 'payroll.view', 'reports.view', 'ai.use',
+                'leave.view', 'leave.approve', 'overtime.approve', 'loans.view', 'payroll.view', 'reports.view', 'ai.use', 'exits.manage',
                 'compliance.view', 'compliance.contracts', 'compliance.policies', 'compliance.documents', 'compliance.documents.view'],
         ],
         'payroll' => [
             'name' => 'Payroll Officer',
             'description' => 'Prepares payroll, loans and statutory returns.',
             'permissions' => ['employees.view', 'attendance.view', 'leave.view', 'overtime.approve', 'loans.view', 'loans.manage', 'loans.disburse',
-                'payroll.view', 'payroll.run', 'payroll.rules', 'reports.view', 'reports.statutory', 'ai.use', 'compliance.documents.view'],
+                'exits.manage', 'exits.approve', 'payroll.view', 'payroll.run', 'payroll.rules', 'reports.view', 'reports.statutory', 'ai.use', 'compliance.documents.view'],
         ],
         'manager' => [
             'name' => 'Manager',
@@ -138,6 +142,13 @@ class Permissions
 
         'overtime.*'                   => 'overtime.approve',
 
+        'pay-on-demand.disburse'       => 'loans.disburse',
+        'pay-on-demand.index'          => 'loans.view',
+        'pay-on-demand.*'              => 'loans.manage',
+        'exits.approve'                => 'exits.approve',
+        'exits.*'                      => 'exits.manage',
+        'gratuity.*'                   => 'exits.manage',
+
         'loan.disburse'                => 'loans.disburse',
         'loan.dashboard'               => 'loans.view',
         'loan.ledger.index'            => 'loans.view',
@@ -169,6 +180,7 @@ class Permissions
         // Approvers are decided by the approval chain itself (checked in the controller).
         'payroll.runs.approve'         => 'payroll.view',
         'payroll.runs.sendBack'        => 'payroll.view',
+        'payroll.mode'                 => 'payroll.view',
         'payroll-approvals.*'          => 'payroll.finalize',
         'payroll.*'                    => 'payroll.run',
 

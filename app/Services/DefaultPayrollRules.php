@@ -561,7 +561,60 @@ class DefaultPayrollRules
             'active'              => 1,
         ];
 
+        // Exits & final pay, and pay on demand (see App\Services\Exits and App\Services\PayOnDemand).
+        // Tax profiles follow the existing termination rules (Gratuity, Ex-Gratia): NAPSA only.
+        // Companies can change them under Payroll rules if their tax adviser says otherwise.
+        $rules[] = [
+            'name' => 'Redundancy / Severance Pay', 'code' => 'E021', 'type' => 'earning', 'category' => 'termination',
+            'formula_type' => 'fixed', 'value' => 0, 'applies_to' => 'BASICPAY', 'tax_profile' => 'napsa_only',
+            'is_statutory' => 0, 'is_recurring' => 0, 'requires_assignment' => 1, 'affects_gross' => 0, 'affects_net' => 1,
+            'show_on_payslip' => 1, 'is_pensionable' => 0, 'sort_order' => 106,
+            'description' => 'Severance on redundancy, death or medical discharge (Employment Code Act s.54)', 'active' => 1,
+        ];
+        $rules[] = [
+            'name' => 'Notice Not Served', 'code' => 'D011', 'type' => 'deduction', 'category' => 'recovery',
+            'formula_type' => 'fixed', 'value' => 0, 'applies_to' => 'GROSSPAY', 'tax_profile' => 'non_taxable',
+            'is_statutory' => 0, 'is_recurring' => 0, 'requires_assignment' => 1, 'affects_gross' => 0, 'affects_net' => 1,
+            'show_on_payslip' => 1, 'is_pensionable' => 0, 'sort_order' => 209,
+            'description' => 'Pay in lieu of notice the employee did not serve', 'active' => 1,
+        ];
+        $rules[] = [
+            'name' => 'Pay on Demand Recovery', 'code' => 'D012', 'type' => 'deduction', 'category' => 'advance',
+            'formula_type' => 'fixed', 'value' => 0, 'applies_to' => 'GROSSPAY', 'tax_profile' => 'non_taxable',
+            'is_statutory' => 0, 'is_recurring' => 0, 'requires_assignment' => 1, 'affects_gross' => 0, 'affects_net' => 1,
+            'show_on_payslip' => 1, 'is_pensionable' => 0, 'sort_order' => 210,
+            'description' => 'Earned pay already drawn during the month', 'active' => 1,
+        ];
+        $rules[] = [
+            'name' => 'Days Not Worked', 'code' => 'D014', 'type' => 'deduction', 'category' => 'absence',
+            'formula_type' => 'fixed', 'value' => 0, 'applies_to' => 'GROSSPAY', 'tax_profile' => 'non_taxable',
+            'is_statutory' => 0, 'is_recurring' => 0, 'requires_assignment' => 1, 'affects_gross' => 0, 'affects_net' => 1,
+            'show_on_payslip' => 1, 'is_pensionable' => 0, 'sort_order' => 211,
+            'description' => 'Working days after the last working day in a leaver\'s final month', 'active' => 1,
+        ];
+
         return $rules;
+    }
+
+    /** Rules added for exits/final pay and pay on demand (seeded into existing companies by migration). */
+    public const EXIT_AND_ADVANCE_CODES = ['E017', 'E018', 'E020', 'E021', 'D011', 'D012', 'D014'];
+
+    /**
+     * The rule with this code for the current company, created from the defaults if it
+     * is missing (never overwrites a rule the company already has).
+     */
+    public static function ensure(string $code): ?PayrollRule
+    {
+        $rule = PayrollRule::where('code', $code)->first();
+        if ($rule) {
+            return $rule;
+        }
+        $def = collect(static::definitions())->firstWhere('code', $code);
+        if (! $def || ! Tenancy::companyId()) {
+            return null;
+        }
+
+        return PayrollRule::create($def + ['company_id' => Tenancy::companyId()]);
     }
 
     /**

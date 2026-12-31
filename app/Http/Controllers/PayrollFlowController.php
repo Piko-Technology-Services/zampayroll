@@ -7,6 +7,8 @@ use App\Models\PayrollRun;
 use App\Services\HrActions;
 use App\Services\PayrollApprovals;
 use App\Services\PayrollInsights;
+use App\Support\PayrollMode;
+use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
@@ -30,6 +32,10 @@ class PayrollFlowController extends Controller
 
     public function index(Request $request)
     {
+        if (PayrollMode::isSimple($request->user())) {
+            return app(SimplePayrollController::class)->home($request);
+        }
+
         $user = $request->user();
         $runs = PayrollRun::visible()->withCount('payrolls')->withSum('payrolls', 'net_pay')->with(['creator', 'finalizedBy'])->get()
             ->sortByDesc(fn ($r) => sprintf('%012d%010d', $r->period_date?->timestamp ?? 0, $r->id))->values();
@@ -73,6 +79,11 @@ class PayrollFlowController extends Controller
 
     public function create(Request $request)
     {
+        // Simple mode starts from the payroll home ("Pay December" → Calculate).
+        if (PayrollMode::isSimple($request->user()) && ! $request->hasAny(['run', 'new', 'month'])) {
+            return redirect()->route('payroll.runs.index');
+        }
+
         $month = $this->month($request->query('month')) ?? now()->startOfMonth();
         $all = PayrollRun::withCount('payrolls')->get()->filter(fn ($r) => $r->period_date);
         $byMonth = $all->groupBy(fn ($r) => $r->period_date->format('Y-m'));
@@ -184,6 +195,10 @@ class PayrollFlowController extends Controller
 
     public function show(Request $request, PayrollRun $run)
     {
+        if (PayrollMode::isSimple($request->user())) {
+            return app(SimplePayrollController::class)->run($request, $run);
+        }
+
         $run->load(['payrolls.employee', 'payrolls.items', 'events.user', 'creator', 'submitter', 'finalizedBy']);
         $user = $request->user();
         $insights = $this->insights->forRun($run);
@@ -258,6 +273,31 @@ class PayrollFlowController extends Controller
 
         return $this->attempt(fn () => $this->approvals->submit($run, $request->user(), $request->input('comment')),
             $run, 'Submitted for approval. We\'ve let the first approver know.');
+    }
+
+    /**
+     * Simple mode's "Approve & pay": submit and approve in one step, for a
+     * single-step approval chain where this person may approve their own
+     * payroll. Logged as a submission and an approval, like the long way round.
+     */
+    public function approveAndLock(Request $request, PayrollRun $run)
+    {
+        $insights = $this->insights->forRun($run);
+        $request->validate([
+            'acknowledged' => $insights['counts']['fix'] > 0 ? 'accepted' : 'nullable',
+        ], ['acknowledged.accepted' => 'Tick the box to confirm you\'ve looked at the items that need fixing.']);
+
+        $user = $request->user();
+        if (! $this->approvals->canApproveInOneStep($user)) {
+            return back()->with('error', 'Your payroll needs someone else to approve it. Use "Submit for approval" instead.');
+        }
+
+        return $this->attempt(function () use ($run, $user) {
+            DB::transaction(function () use ($run, $user) {
+                $this->approvals->submit($run, $user, null, false);
+                $this->approvals->approve($run->fresh(), $user, 'Approved in one step (Simple mode)');
+            });
+        }, $run, 'Approved and locked. Send the payslips and pay the bank.', true);
     }
 
     public function approve(Request $request, PayrollRun $run)

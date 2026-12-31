@@ -80,9 +80,12 @@ class StatutoryReturns
         $rules = PayrollRule::query()->get()->keyBy('code');
         $nonChargeable = $rules->filter(fn ($r) => $r->type === 'earning' && in_array($r->tax_profile, ['non_taxable', 'napsa_only'], true) && ! in_array($r->code, ['P00', 'P01', 'P02', 'P03'], true))->keys()->all();
         $notPensionable = $rules->filter(fn ($r) => $r->type === 'earning' && $r->tax_profile === 'non_taxable' && ! in_array($r->code, ['P00', 'P01', 'P02', 'P03'], true))->keys()->all();
-        $napsaRate = (float) ($rules['D01']->value ?? 5);
-        $nhimaRate = (float) ($rules['D02']->value ?? 1);
-        $napsaCap = (float) ($rules['SYS01']->value ?? 0);
+        // Rates from ZamPayroll's rate set for the period (company rule values are no longer used).
+        $rates = StatutoryRates::forPeriod($period);
+        $napsaRate = $rates->napsaEmployeeRate();
+        $nhimaRate = $rates->nhimaEmployeeRate();
+        $nhimaBasis = $rates->nhimaBasis();
+        $napsaCap = $rates->napsaCap();
         $engine = app(PayrollEngine::class);
 
         $payrolls = $runs->flatMap(fn ($r) => $r->payrolls()->with(['employee', 'items'])->get());
@@ -132,9 +135,10 @@ class StatutoryReturns
                         $checks[] = ['col' => $f, 'level' => 'fix', 'msg' => "No {$l}"];
                     }
                 }
-                $expected = round($basic * $nhimaRate / 100, 2);
+                $nhimaBase = $nhimaBasis === 'gross' ? $chargeable : $basic;
+                $expected = round($nhimaBase * $nhimaRate / 100, 2);
                 if (abs($expected - $nhima) > 0.05 * $list->count()) {
-                    $checks[] = ['col' => 'employee', 'level' => 'check', 'msg' => 'Expected about K ' . number_format($expected, 2) . " ({$nhimaRate}% of basic pay)"];
+                    $checks[] = ['col' => 'employee', 'level' => 'check', 'msg' => 'Expected about K ' . number_format($expected, 2) . " ({$nhimaRate}% of {$nhimaBasis} pay)"];
                 }
             } else {
                 if ($cells['tpin'] === '') {
@@ -142,7 +146,7 @@ class StatutoryReturns
                 } elseif (! preg_match('/^\d{10}$/', $cells['tpin'])) {
                     $checks[] = ['col' => 'tpin', 'level' => 'check', 'msg' => 'TPIN should be 10 digits'];
                 }
-                $expected = round($engine->calculatePaye($chargeable), 2);
+                $expected = round($engine->calculatePaye($chargeable, $period), 2);
                 if (abs($expected - $paye) > 0.05) {
                     $checks[] = ['col' => 'tax', 'level' => 'check', 'msg' => 'PAYE on K ' . number_format($chargeable, 2) . ' is K ' . number_format($expected, 2)
                         . ($list->count() > 1 ? ' for the month — pay runs taxed separately can under- or over-deduct' : '')];

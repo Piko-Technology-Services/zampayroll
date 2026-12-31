@@ -14,6 +14,8 @@ class Company extends Model
         'leave_hr_confirm',
         'leave_allow_negative',
         'overtime_settings',
+        'gratuity_settings',
+        'pay_on_demand_settings',
         'name',
         'email',
         'phone',
@@ -138,6 +140,8 @@ class Company extends Model
     protected $casts = [
         'leave_hr_confirm' => 'boolean',
         'overtime_settings' => 'array',
+        'gratuity_settings' => 'array',
+        'pay_on_demand_settings' => 'array',
         'leave_allow_negative' => 'boolean',
         'access_code_active' => 'boolean',
         'work_days' => 'array',

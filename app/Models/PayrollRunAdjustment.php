@@ -14,6 +14,8 @@ class PayrollRunAdjustment extends Model
         'payroll_rule_id',
         'loan_id',              // set by LoanRepaymentService
         'overtime_request_id',  // set when approved overtime is pulled into the run
+        'exit_case_id',         // set by ExitService (final pay lines)
+        'pay_advance_id',       // set by PayOnDemandService (recovery of earned pay drawn early)
         'name',
         'type',           // 'earning' | 'deduction'
         'formula_type',   // 'fixed' | 'percentage'

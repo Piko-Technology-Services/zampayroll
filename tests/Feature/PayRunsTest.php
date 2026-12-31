@@ -11,11 +11,14 @@ use App\Models\User;
 use App\Services\PayrollApprovals;
 use App\Support\Tenancy;
 use Illuminate\Support\Facades\DB;
+use Tests\Concerns\UsesAdvancedPayroll;
 use Tests\TestCase;
 
 /** Several pay runs in one month (everyone / departments / picked people), tracked by status, and unlocking an approved run. */
 class PayRunsTest extends TestCase
 {
+    use UsesAdvancedPayroll;
+
     private User $admin;
     private Employee $mary;
     private Loan $loan;
@@ -34,6 +37,7 @@ class PayRunsTest extends TestCase
         $this->wipe();
         $this->loan = Loan::create(['employee_id' => $this->mary->id, 'principal_amount' => 1200, 'balance' => 1200, 'payment_plan' => 'monthly', 'installment_amount' => 400,
             'start_date' => '2026-04-01', 'next_deduction_date' => '2026-04-20', 'status' => 'active', 'disbursed_at' => '2026-04-01']);
+        $this->useAdvancedPayroll();
     }
 
     protected function tearDown(): void

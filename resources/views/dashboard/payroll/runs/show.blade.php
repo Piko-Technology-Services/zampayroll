@@ -605,7 +605,7 @@ function calculatePayroll()
     }
 
     let napsa = calculateNAPSA(grossPay);
-    let nhima = calculateNHIMA(grossPay);
+    let nhima = calculateNHIMA(basicPay, grossPay);
 
     let taxableIncome = grossPay;
 
@@ -622,26 +622,31 @@ function calculatePayroll()
     document.getElementById('nhima').value = formatMoney(nhima);
 }
 
+// Statutory rates for this pay period, set by ZamPayroll (same rates the payroll engine uses).
+const ZP_RATES = @json(\App\Services\Statutory\StatutoryRates::forPeriod($run->period ?? null)->toArray());
+
 function calculateNAPSA(gross)
 {
-    return gross * 0.05;
+    const cap = ZP_RATES.napsa.monthly_ceiling * ZP_RATES.napsa.employee_rate / 100;
+    return Math.min(gross * ZP_RATES.napsa.employee_rate / 100, cap);
 }
 
-function calculateNHIMA(gross)
+function calculateNHIMA(basic, gross)
 {
-    return gross * 0.01;
+    const base = ZP_RATES.nhima.basis === 'gross' ? gross : basic;
+    return base * ZP_RATES.nhima.employee_rate / 100;
 }
 
 function calculatePAYE(income)
 {
     let tax = 0;
 
-    const brackets = [
-        { min: 0,    max: 5100, rate: 0 },
-        { min: 5100, max: 7100, rate: 0.20 },
-        { min: 7100, max: 9200, rate: 0.30 },
-        { min: 9200, max: null, rate: 0.37 },
-    ];
+    let lower = 0;
+    const brackets = ZP_RATES.paye.bands.map(b => {
+        const band = { min: lower, max: b.upto, rate: b.rate / 100 };
+        lower = b.upto === null ? lower : b.upto;
+        return band;
+    });
 
     for (let i = 0; i < brackets.length; i++) {
         const b = brackets[i];
@@ -670,11 +675,10 @@ function reverseGrossFromNet(targetNet)
         let gross = (low + high) / 2;
 
         let napsa = calculateNAPSA(gross);
-        let nhima = calculateNHIMA(gross);
+        let nhima = calculateNHIMA(gross, gross); // estimate: basic is not known yet
 
-        let taxable = gross - napsa - nhima;
-
-        let paye = calculatePAYE(taxable);
+        // PAYE is charged on gross pay, as in the payroll engine
+        let paye = calculatePAYE(gross);
 
         let net = gross - napsa - nhima - paye;
 
